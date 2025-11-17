@@ -1,0 +1,385 @@
+// Prisma Schema for Garderie Modern
+// This is a modernized version of the legacy MySQL schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTHENTICATION & USERS
+// ============================================
+
+model User {
+  id            Int       @id @default(autoincrement())
+  email          String    @unique
+  username       String?   @unique
+  password       String
+  firstName      String?   @map("first_name")
+  lastName       String?   @map("last_name")
+  phone          String?
+  role           UserRole  @default(STAFF)
+  isActive       Boolean   @default(true) @map("is_active")
+  lastLogin      DateTime? @map("last_login") @db.Timestamp
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  branchId       Int?      @map("branch_id")
+  branch         Branch?   @relation(fields: [branchId], references: [id])
+  
+  children       Child[]   @relation("ChildParent")
+  staff          Staff?
+  messages       Message[]
+  notifications  Notification[]
+  
+  @@map("users")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  TEACHER
+  NURSE
+  DOCTOR
+  STAFF
+  PARENT
+}
+
+// ============================================
+// ORGANIZATION
+// ============================================
+
+model Branch {
+  id          Int      @id @default(autoincrement())
+  name        String
+  address     String?
+  phone       String?
+  email       String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  users       User[]
+  classes     Class[]
+  children    Child[]
+  
+  @@map("branches")
+}
+
+model Class {
+  id          Int      @id @default(autoincrement())
+  name        String
+  branchId    Int      @map("branch_id")
+  capacity    Int      @default(20)
+  ageMin      Int?      @map("age_min")
+  ageMax      Int?      @map("age_max")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  // Relations
+  branch      Branch   @relation(fields: [branchId], references: [id])
+  children    Child[]
+  staff       Staff[]
+  
+  @@map("classes")
+}
+
+// ============================================
+// CHILDREN
+// ============================================
+
+model Child {
+  id              Int       @id @default(autoincrement())
+  firstName       String    @map("first_name")
+  middleName      String?   @map("middle_name")
+  lastName        String    @map("last_name")
+  dateOfBirth     DateTime  @map("date_of_birth") @db.Date
+  gender          Gender
+  photoUrl        String?   @map("photo_url")
+  enrollmentDate  DateTime?  @map("enrollment_date") @db.DateTime
+  isActive        Boolean   @default(true) @map("is_active")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  branchId        Int       @map("branch_id")
+  branch          Branch    @relation(fields: [branchId], references: [id])
+  
+  classId         Int?      @map("class_id")
+  class           Class?    @relation(fields: [classId], references: [id])
+  
+  parentId        Int?      @map("parent_id")
+  parent          User?     @relation("ChildParent", fields: [parentId], references: [id])
+  
+  attendance      Attendance[]
+  dailyReports    DailyReport[]
+  medicalRecords  MedicalRecord[]
+  assessments    Assessment[]
+  
+  @@map("children")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+// ============================================
+// STAFF
+// ============================================
+
+model Staff {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @unique @map("user_id")
+  employeeId  String?   @unique @map("employee_id")
+  position    String
+  hireDate    DateTime  @map("hire_date") @db.Date
+  salary      Decimal?  @db.Decimal(10, 2)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classes     Class[]
+  
+  @@map("staff")
+}
+
+// ============================================
+// ATTENDANCE
+// ============================================
+
+model Attendance {
+  id          Int       @id @default(autoincrement())
+  childId     Int       @map("child_id")
+  date        DateTime  @db.Date
+  checkIn     DateTime? @map("check_in") @db.Timestamp
+  checkOut    DateTime? @map("check_out") @db.Timestamp
+  status      AttendanceStatus @default(PRESENT)
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  child       Child     @relation(fields: [childId], references: [id])
+  
+  @@unique([childId, date])
+  @@map("attendance")
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+  SICK
+}
+
+// ============================================
+// DAILY REPORTS
+// ============================================
+
+model DailyReport {
+  id          Int       @id @default(autoincrement())
+  childId     Int       @map("child_id")
+  date        DateTime  @db.Date
+  meals       String?   // JSON: breakfast, lunch, snack
+  activities  String?   // JSON array
+  napTime     Int?      @map("nap_time") // minutes
+  mood        String?
+  notes       String?
+  photos      String?   // JSON array of URLs
+  isDraft     Boolean   @default(false) @map("is_draft")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  child       Child     @relation(fields: [childId], references: [id])
+  
+  @@unique([childId, date])
+  @@map("daily_reports")
+}
+
+// ============================================
+// MEDICAL RECORDS
+// ============================================
+
+model MedicalRecord {
+  id          Int       @id @default(autoincrement())
+  childId     Int       @map("child_id")
+  recordType  MedicalRecordType @map("record_type")
+  date        DateTime  @db.Date
+  description String
+  doctor      String?
+  notes       String?
+  attachments String?   // JSON array of URLs
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  child       Child     @relation(fields: [childId], references: [id])
+  
+  @@map("medical_records")
+}
+
+enum MedicalRecordType {
+  VACCINATION
+  ILLNESS
+  INJURY
+  MEDICATION
+  ALLERGY
+  CHECKUP
+  OTHER
+}
+
+// ============================================
+// ASSESSMENTS
+// ============================================
+
+model Assessment {
+  id          Int       @id @default(autoincrement())
+  childId     Int       @map("child_id")
+  type        AssessmentType
+  date        DateTime  @db.Date
+  scores      String    // JSON object
+  notes       String?
+  assessorId  Int?      @map("assessor_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  // Relations
+  child       Child     @relation(fields: [childId], references: [id])
+  
+  @@map("assessments")
+}
+
+enum AssessmentType {
+  DEVELOPMENTAL
+  BEHAVIORAL
+  ACADEMIC
+  SOCIAL
+  PHYSICAL
+}
+
+// ============================================
+// MESSAGING
+// ============================================
+
+model Message {
+  id          Int       @id @default(autoincrement())
+  senderId    Int       @map("sender_id")
+  recipientId Int?      @map("recipient_id")
+  subject     String?
+  content     String
+  messageType MessageType @default(GENERAL) @map("message_type")
+  isRead      Boolean   @default(false) @map("is_read")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  sender      User      @relation(fields: [senderId], references: [id])
+  
+  @@map("messages")
+}
+
+enum MessageType {
+  GENERAL
+  URGENT
+  ANNOUNCEMENT
+  DAILY_REPORT
+  MEDICAL
+  PAYMENT
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  type        NotificationType
+  title       String
+  message     String
+  link        String?
+  isRead      Boolean   @default(false) @map("is_read")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id])
+  
+  @@map("notifications")
+}
+
+enum NotificationType {
+  BIRTHDAY
+  VACCINATION_DUE
+  PAYMENT_DUE
+  MEDICAL
+  ATTENDANCE
+  ASSESSMENT
+  MESSAGE
+  EVENT
+  GENERAL
+}
+
+// ============================================
+// CALENDAR & EVENTS
+// ============================================
+
+model CalendarEvent {
+  id          Int       @id @default(autoincrement())
+  title       String
+  description String?
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime? @map("end_date") @db.Date
+  eventType   CalendarEventType @default(GENERAL) @map("event_type")
+  branchId    Int?      @map("branch_id")
+  classId     Int?      @map("class_id")
+  isAllDay    Boolean   @default(false) @map("is_all_day")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  @@map("calendar_events")
+}
+
+enum CalendarEventType {
+  HOLIDAY
+  EVENT
+  FOOD_MENU
+  GENERAL
+}
+
+// ============================================
+// ACCOUNTING
+// ============================================
+
+model Payment {
+  id          Int       @id @default(autoincrement())
+  childId     Int?      @map("child_id")
+  amount      Decimal   @db.Decimal(10, 2)
+  dueDate     DateTime  @map("due_date") @db.Date
+  paidDate    DateTime? @map("paid_date") @db.Date
+  status      PaymentStatus @default(PENDING)
+  paymentMethod String? @map("payment_method")
+  notes       String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  
+  @@map("payments")
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
